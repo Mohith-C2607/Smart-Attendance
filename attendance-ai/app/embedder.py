@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from .config import Settings
-from .detector import DetectedFace, blur_score
+from .detector import DetectedFace, FaceBox, blur_score
 
 
 class InsightFaceEngine:
@@ -55,3 +55,17 @@ class InsightFaceEngine:
             )
         out.sort(key=lambda f: f.x)  # stable left-to-right order for the UI
         return out
+
+    def detect_only(self, img: np.ndarray) -> list[FaceBox]:
+        """Face boxes without recognition, at the smaller live size. A fraction of the cost of analyze()."""
+        size = self._settings.live_det_size
+        bboxes, _ = self._app.det_model.detect(img, input_size=(size, size), max_num=0, metric="default")
+        height, width = img.shape[:2]
+        out: list[FaceBox] = []
+        for b in bboxes:
+            x1, y1 = max(int(round(b[0])), 0), max(int(round(b[1])), 0)
+            x2, y2 = min(int(round(b[2])), width), min(int(round(b[3])), height)
+            if x2 - x1 > 0 and y2 - y1 > 0:
+                out.append(FaceBox(x1, y1, x2 - x1, y2 - y1, float(b[4])))
+        out.sort(key=lambda f: f.x)
+        return out[: self._settings.max_faces]

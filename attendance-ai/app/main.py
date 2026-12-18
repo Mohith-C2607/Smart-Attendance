@@ -25,7 +25,7 @@ from .embedder import InsightFaceEngine
 from .errors import AiError
 from .matcher import EMBEDDING_DIM, find_duplicates, l2_normalize, match_faces
 from .schemas import (
-    Box, Candidate, DuplicateHit, EnrollQuality, EnrollResponse,
+    Box, Candidate, DetectedBox, DetectResponse, DuplicateHit, EnrollQuality, EnrollResponse,
     FaceResult, HealthResponse, RecognizeResponse,
 )
 
@@ -193,6 +193,18 @@ def create_app(engine=None, settings: Optional[Settings] = None) -> FastAPI:
                     sum(r.flagged for r in results), elapsed)
         return RecognizeResponse(faces=results, imageWidth=width, imageHeight=height, threshold=thr,
                                  modelVersion=engine.model_version, processingMs=elapsed)
+
+    @app.post("/detect", response_model=DetectResponse, dependencies=[Depends(require_key)])
+    def detect(image: UploadFile = File(...)):
+        """Boxes only, no recognition and no candidates: cheap enough to refresh every second."""
+        started = time.perf_counter()
+        img = read_image(image)
+        height, width = img.shape[:2]
+        with gate:
+            boxes = engine.detect_only(img)
+        return DetectResponse(
+            faces=[DetectedBox(box=Box(x=b.x, y=b.y, w=b.w, h=b.h), detScore=round(b.det_score, 3)) for b in boxes],
+            imageWidth=width, imageHeight=height, processingMs=int((time.perf_counter() - started) * 1000))
 
     return app
 

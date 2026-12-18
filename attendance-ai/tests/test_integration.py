@@ -63,3 +63,14 @@ def test_each_face_matches_only_itself(client):
                        data={"candidates": json.dumps(cands[1:])}).json()
     assert body["faces"][0]["matched"] is False and body["faces"][0]["studentId"] is None
     print("unknown-face best score:", body["faces"][0]["score"], "| warm ms:", body["processingMs"])
+
+
+def test_detect_is_much_cheaper_than_recognition_and_finds_the_same_faces(client):
+    from insightface.data import get_image
+    ok, buf = cv2.imencode(".jpg", get_image("t1"))
+    photo = ("t1.jpg", buf.tobytes(), "image/jpeg")
+    d = client.post("/detect", headers=KEY, files={"image": photo}).json()
+    r = client.post("/recognize", headers=KEY, files={"image": photo}).json()
+    assert len(d["faces"]) == len(r["faces"]) >= 5
+    assert d["processingMs"] < r["processingMs"]
+    print("detect ms:", d["processingMs"], "recognize ms:", r["processingMs"])

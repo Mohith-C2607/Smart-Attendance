@@ -43,6 +43,11 @@ public class SessionController {
         return scans.scan(user, id, image, live);
     }
 
+    @PostMapping(value = "/{id}/detect", consumes = "multipart/form-data")
+    public DetectResponse detect(@AuthenticationPrincipal AuthUser user, @PathVariable Long id, @RequestPart("image") MultipartFile image) {
+        return scans.detect(user, id, image);
+    }
+
     @PostMapping("/{id}/finalize")
     public SessionDto finalizeSession(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
         return sessions.finalizeSession(user, id);

@@ -67,6 +67,26 @@ public class ScanService {
         return result;
     }
 
+    /** Fast box-only call for the live view. Reads nothing but the session, writes nothing. */
+    public DetectResponse detect(AuthUser user, Long sessionId, MultipartFile image) {
+        ImageValidator.require(image);
+        byte[] bytes;
+        try {
+            bytes = image.getBytes();
+        } catch (IOException e) {
+            throw ApiException.badRequest("Image could not be read.");
+        }
+        readTx.execute(s -> {
+            ClassSession session = access.requireSessionOwner(user, sessionId);
+            if (session.getStatus() != SessionStatus.OPEN)
+                throw ApiException.conflict("This session is finalized.", "SESSION_FINALIZED");
+            return null;
+        });
+        AiClient.DetectResult r = ai.detect(bytes);
+        return new DetectResponse(r.faces().stream().map(f -> new Box(f.box().x(), f.box().y(), f.box().w(), f.box().h())).toList(),
+                r.imageWidth(), r.imageHeight(), r.processingMs());
+    }
+
     private Prepared prepare(AuthUser user, Long sessionId) {
         ClassSession session = access.requireSessionOwner(user, sessionId);
         if (session.getStatus() != SessionStatus.OPEN)

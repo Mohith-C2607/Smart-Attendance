@@ -17,6 +17,16 @@ _PNG = b"\x89PNG\r\n\x1a\n"
 
 
 @dataclass
+class FaceBox:
+    """Detection only (no embedding): used for the fast live box refresh."""
+    x: int
+    y: int
+    w: int
+    h: int
+    det_score: float
+
+
+@dataclass
 class DetectedFace:
     x: int
     y: int

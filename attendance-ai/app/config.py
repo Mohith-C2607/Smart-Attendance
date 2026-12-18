@@ -19,6 +19,7 @@ class Settings:
     match_threshold: float = 0.40          # NFR-ACC-03
     review_threshold: float = 0.28         # scores in [review, match) become a suggestion for Teacher review
     model_name: str = "buffalo_l"          # buffalo_s is ~5x faster, slightly less accurate
+    live_det_size: int = 800               # detect-only size for the 1 s live boxes (smaller = faster)
     det_size: int = 1024                   # detector input; larger finds smaller back-row faces
     det_thresh: float = 0.5
     min_face_px: int = 80                  # FR-ENR-03
@@ -44,6 +45,7 @@ class Settings:
             review_threshold=_float("REVIEW_THRESHOLD", 0.28),
             model_name=os.getenv("MODEL_NAME", "buffalo_l"),
             det_size=_int("DET_SIZE", 1024),
+            live_det_size=_int("LIVE_DET_SIZE", 800),
             det_thresh=_float("DET_THRESH", 0.5),
             min_face_px=_int("MIN_FACE_PX", 80),
             blur_min=_float("BLUR_MIN", 40.0),

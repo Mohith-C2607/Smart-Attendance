@@ -41,6 +41,10 @@ public class AiClient {
     public record RecognizeResult(List<AiFace> faces, int imageWidth, int imageHeight, double threshold,
                                   String modelVersion, int processingMs) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record DetectFace(AiBox box, double detScore) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record DetectResult(List<DetectFace> faces, int imageWidth, int imageHeight, int processingMs) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
     private record Health(String status, String modelVersion) {}
 
     private final RestClient client;
@@ -70,6 +74,12 @@ public class AiClient {
         body.add("candidates", json(candidates));
         if (threshold != null) body.add("threshold", threshold.toString());
         return post("/recognize", body, RecognizeResult.class);
+    }
+
+    public DetectResult detect(byte[] image) {
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("image", file(image, "frame.jpg"));
+        return post("/detect", body, DetectResult.class);
     }
 
     /** Current model version, cached for a minute; null when the AI service cannot be reached. */

@@ -25,6 +25,7 @@ package and is skipped automatically if the models cannot be downloaded.
 | --- | --- | --- |
 | `GET /health` | none | `{status, modelVersion}` (503 while loading) |
 | `POST /enroll` | `images` x3-5; optional `candidates`, `threshold` | `{template[512], quality[], duplicates[], modelVersion}` |
+| `POST /detect` | `image` | `{faces[{box, detScore}], imageWidth, imageHeight, processingMs}`: boxes only, at `LIVE_DET_SIZE` (default 800), for the 1 s live refresh |
 | `POST /recognize` | `image`; `candidates` (JSON list of `{studentId, template}`); optional `threshold` | `{faces[], imageWidth, imageHeight, threshold, modelVersion, processingMs}` |
 
 Each recognized face: `{box{x,y,w,h}, studentId|null, score, matched, flagged, flagReason, detScore}`.

@@ -34,6 +34,10 @@ class FakeEngine:
     def analyze(self, img):
         return self.queue.pop(0)
 
+    def detect_only(self, img):
+        from app.detector import FaceBox
+        return [FaceBox(5, 6, 50, 60, 0.97)]
+
 
 def jpeg(w=200, h=160):
     ok, buf = cv2.imencode(".jpg", np.full((h, w, 3), 128, np.uint8))
@@ -157,3 +161,17 @@ def test_recognize_flags_low_confidence_for_review(client, engine):
                     data={"candidates": json.dumps([{"studentId": 3, "template": a.tolist()}])})
     f = r.json()["faces"][0]
     assert (f["studentId"], f["matched"], f["flagged"], f["flagReason"]) == (3, False, True, "LOW_CONFIDENCE")
+
+
+def test_detect_returns_boxes_without_recognition(client):
+    r = client.post("/detect", headers=KEY, files={"image": ("a.jpg", jpeg(), "image/jpeg")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["faces"] == [{"box": {"x": 5, "y": 6, "w": 50, "h": 60}, "detScore": 0.97}]
+    assert body["imageWidth"] == 200 and body["imageHeight"] == 160
+
+
+def test_detect_needs_key_and_valid_image(client):
+    assert client.post("/detect", files={"image": ("a.jpg", jpeg(), "image/jpeg")}).status_code == 401
+    r = client.post("/detect", headers=KEY, files={"image": ("a.jpg", b"nope", "image/jpeg")})
+    assert r.status_code == 422 and r.json()["error"] == "INVALID_IMAGE"

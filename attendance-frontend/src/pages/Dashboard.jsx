@@ -6,6 +6,7 @@ import { Badge, Empty, ErrorBox, Loading, PageHead, fmtDT, statusKind, useAsync,
 import { AddStudents, AssignClassesToTeacher, AssignTeachers } from './ClassModals.jsx';
 import { ClassForm } from './Classes.jsx';
 import { useTakeAttendance } from '../useTakeAttendance.js';
+import SheetsCard from './SheetsCard.jsx';
 import { CreateUser } from './Users.jsx';
 
 function AdminBlocks({ classes, users, onChange }) {
@@ -157,6 +158,8 @@ export default function Dashboard() {
             )}
         </section>
       </div>
+
+      {!isAdmin && <SheetsCard />}
     </div>
   );
 }

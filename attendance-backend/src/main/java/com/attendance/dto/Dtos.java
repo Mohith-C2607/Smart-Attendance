@@ -96,6 +96,14 @@ public final class Dtos {
     public record ScanResult(List<ScanFace> faces, int imageWidth, int imageHeight, long present, long enrolled,
                              int processingMs, int skippedOutdatedTemplates, int studentsWithoutTemplate) {}
 
+    /** Boxes only, from the fast detect-only call used for the 1 s live refresh. */
+    public record DetectResponse(List<Box> faces, int imageWidth, int imageHeight, int processingMs) {}
+
+    /** One row of the teacher's "Attendance sheets" list. savedAt/fileName are null until a sheet is exported. */
+    public record SheetDto(Long sessionId, Long classId, String classCode, String className, String section,
+                           Instant startsAt, Instant endsAt, SessionStatus status, long present, long enrolled,
+                           Instant savedAt, String fileName) {}
+
     public record SessionUpdate(Long sessionId, long present, long enrolled, SessionStatus status, Instant at) {}
 
     public record AuditDto(Long id, Long attendanceId, String rollNo, String studentName, String changedBy,

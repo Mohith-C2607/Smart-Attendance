@@ -18,6 +18,15 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
         long getCnt();
     }
 
+    interface SessionStatusCount {
+        Long getSessionId();
+        AttendanceStatus getStatus();
+        long getCnt();
+    }
+
+    @Query("select a.session.id as sessionId, a.status as status, count(a) as cnt from Attendance a where a.session.id in :ids group by a.session.id, a.status")
+    List<SessionStatusCount> countBySessions(@Param("ids") Collection<Long> ids);
+
     @Query("select a from Attendance a join fetch a.student where a.session.id = :sessionId order by a.student.rollNo")
     List<Attendance> findBySession(@Param("sessionId") Long sessionId);
 

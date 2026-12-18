@@ -48,6 +48,13 @@ const routes = {
   'DELETE /sessions/5/review/1': null,
   'DELETE /sessions/5/review/2': null,
   'POST /sessions': sessionDto,
+  'GET /sheets': [
+    { sessionId: 5, classId: 1, classCode: 'CS101', className: 'Intro to CS', section: 'A', startsAt: '2026-12-06T04:00:00Z', endsAt: '2026-12-06T05:00:00Z', status: 'OPEN', present: 1, enrolled: 2, savedAt: null, fileName: null },
+    { sessionId: 6, classId: 1, classCode: 'CS101', className: 'Intro to CS', section: 'A', startsAt: '2026-12-05T04:00:00Z', endsAt: '2026-12-05T05:00:00Z', status: 'FINALIZED', present: 2, enrolled: 2, savedAt: '2026-12-05T06:00:00Z', fileName: 'attendance-CS101-2026-12-05-0930.xlsx' },
+  ],
+  'POST /sheets/session/5': { sessionId: 5, classId: 1, classCode: 'CS101', className: 'Intro to CS', section: 'A', startsAt: '2026-12-06T04:00:00Z', endsAt: '2026-12-06T05:00:00Z', status: 'OPEN', present: 1, enrolled: 2, savedAt: '2026-12-06T05:30:00Z', fileName: 'attendance-CS101-2026-12-06-0930.xlsx' },
+  'GET /sheets/session/5/file': 'xlsx',
+  'GET /sheets/session/6/file': 'xlsx',
   'POST /students': student(9, 'R009', 'New Kid', 'NONE'),
   'POST /students/9/enroll': { student: student(9, 'R009', 'New Kid', 'CURRENT'), quality: [] },
   'GET /reports/classes/1': { classId: 1, classCode: 'CS101', className: 'Intro to CS', from: '2026-11-06', to: '2026-12-06', sessions: 4, minPercentage: 75,
@@ -65,7 +72,7 @@ beforeEach(() => {
     calls.push(key);
     const body = routes[key];
     if (body === undefined) return { ok: false, status: 404, json: async () => ({ message: `no mock for ${key}` }), text: async () => '' };
-    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), blob: async () => new Blob(['xlsx']) };
   });
 });
 afterEach(() => { cleanup(); setToken(null); });
@@ -273,6 +280,54 @@ describe('pages (admin)', () => {
       fireEvent.click(screen.getByText('Mark present', { selector: 'button' }));
       await waitFor(() => expect(calls).toContain('DELETE /sessions/5/review/1'));
       expect(calls).toContain('PATCH /attendance/11');
+    });
+  });
+
+  describe('excel sheets', () => {
+    const teacher = { ...admin, id: 2, name: 'Tina Teacher', role: 'TEACHER' };
+    beforeEach(() => {
+      URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = () => {};
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    });
+    afterEach(() => { routes['GET /auth/me'] = admin; vi.restoreAllMocks(); });
+
+    it('the teacher dashboard lists sheets: exported ones can be downloaded again, others exported', async () => {
+      routes['GET /auth/me'] = teacher;
+      renderAt('/');
+      expect(await screen.findByText('Attendance sheets (Excel)')).toBeTruthy();
+      expect(screen.getByText('Not exported yet')).toBeTruthy();
+      expect(screen.getByText('Export Excel', { selector: 'button' })).toBeTruthy();
+      expect(screen.getByText('Download', { selector: 'button' })).toBeTruthy();
+      expect(screen.getByText('Update', { selector: 'button' })).toBeTruthy();
+    });
+
+    it('Export Excel on the dashboard saves the sheet and downloads it', async () => {
+      routes['GET /auth/me'] = teacher;
+      renderAt('/');
+      fireEvent.click(await screen.findByText('Export Excel', { selector: 'button' }));
+      await waitFor(() => expect(calls).toContain('GET /sheets/session/5/file'));
+      expect(calls.indexOf('POST /sheets/session/5')).toBeLessThan(calls.indexOf('GET /sheets/session/5/file'));
+    });
+
+    it('Download re-downloads the saved sheet without rebuilding it', async () => {
+      routes['GET /auth/me'] = teacher;
+      renderAt('/');
+      fireEvent.click(await screen.findByText('Download', { selector: 'button' }));
+      await waitFor(() => expect(calls).toContain('GET /sheets/session/6/file'));
+      expect(calls).not.toContain('POST /sheets/session/6');
+    });
+
+    it('the scan page has an Export Excel button', async () => {
+      renderAt('/sessions/5');
+      fireEvent.click(await screen.findByText('Export Excel', { selector: 'button' }));
+      await waitFor(() => expect(calls).toContain('GET /sheets/session/5/file'));
+      expect(calls).toContain('POST /sheets/session/5');
+    });
+
+    it('the admin dashboard is unchanged (no sheets card)', async () => {
+      renderAt('/');
+      expect(await screen.findByText('Teachers (2)')).toBeTruthy();
+      expect(screen.queryByText('Attendance sheets (Excel)')).toBeNull();
     });
   });
 });

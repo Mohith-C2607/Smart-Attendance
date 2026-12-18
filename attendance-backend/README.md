@@ -25,7 +25,8 @@ once: public registration used to be able to create them.
 | Users | `GET/POST users`, `PATCH users/{id}/status` (approve = ACTIVE, or DISABLED), `POST users/{id}/reset-password` | Admin |
 | Classes | `GET classes`, `GET classes/{id}`, `POST/PUT/DELETE classes` (DELETE archives), `PUT classes/{id}/teachers`, `GET/POST classes/{id}/students`, `DELETE classes/{id}/students/{sid}` | read: assigned Teacher or Admin; write: Admin |
 | Students | `GET students?q=&page=&size=`, `GET/PUT students/{id}`, `POST students`, `POST students/import` (CSV: roll_no,name,email), `POST students/{id}/enroll` (images x3-5, `consent=true`, optional `force`), `DELETE students/{id}/template` | read: scoped; write: Admin |
-| Sessions | `POST sessions`, `GET sessions?classId=`, `GET sessions/{id}`, `POST sessions/{id}/scan` (image), `POST sessions/{id}/finalize`, `GET sessions/{id}/audit` | assigned Teacher or Admin |
+| Sheets | `GET sheets` (the teacher's sessions with their saved Excel sheet), `POST sheets/session/{id}` (build, save, replace), `GET sheets/session/{id}/file` (download .xlsx) | session access |
+| Sessions | `POST sessions/{id}/detect` (boxes only, for the 1 s live view), `POST sessions`, `GET sessions?classId=`, `GET sessions/{id}`, `POST sessions/{id}/scan` (image), `POST sessions/{id}/finalize`, `GET sessions/{id}/audit` | assigned Teacher or Admin |
 | Attendance | `PATCH attendance/{id}` `{status, reason}` | session owner or Admin |
 | Reports | `GET reports/classes/{id}?from=&to=&min=&format=json\|csv\|pdf`, `GET reports/dashboard` | class access / Admin |
 | Live | WebSocket `/ws`, STOMP header `Authorization: Bearer <jwt>`, subscribe `/topic/sessions/{id}` | assigned Teacher or Admin |

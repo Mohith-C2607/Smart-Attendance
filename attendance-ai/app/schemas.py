@@ -59,6 +59,18 @@ class EnrollResponse(BaseModel):
     modelVersion: str
 
 
+class DetectedBox(BaseModel):
+    box: Box
+    detScore: float
+
+
+class DetectResponse(BaseModel):
+    faces: list[DetectedBox]
+    imageWidth: int
+    imageHeight: int
+    processingMs: int
+
+
 class HealthResponse(BaseModel):
     status: str
     modelVersion: str

@@ -1,27 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Client } from '@stomp/stompjs';
-import { api, getToken, wsUrl } from '../api.js';
+import { api, download, getToken, wsUrl } from '../api.js';
 import Camera from '../Camera.jsx';
+import { createExposureController, lightStatus } from '../lightControl.js';
+import { mergeBoxes } from '../liveBoxes.js';
 import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHead, fmtDT, statusKind, useAsync, useToast } from '../ui.jsx';
 
 const STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'EXCUSED'];
 const pct = (v) => `${Math.round(v * 100)}%`;
 
 /** AR layer. Green: recognised. Gold: needs review. Red: a face was found but not recognised. */
-function Boxes({ scan }) {
-  if (!scan) return null;
-  return scan.faces.map((f, i) => {
-    let kind = 'bad'; let label = 'Not recognised';
-    if (f.matched) { kind = ''; label = `${f.name} ${pct(f.score)}`; }
-    else if (f.flagged) { kind = 'warn'; label = f.flagReason === 'LOW_CONFIDENCE' ? `Review: ${f.name}? ${pct(f.score)}` : `Review: ${f.name} (seen twice)`; }
-    return (
-      <div key={i} className={`box ${kind}`} style={{
-        left: `${(f.box.x / scan.imageWidth) * 100}%`, top: `${(f.box.y / scan.imageHeight) * 100}%`,
-        width: `${(f.box.w / scan.imageWidth) * 100}%`, height: `${(f.box.h / scan.imageHeight) * 100}%`,
-      }}><span>{label}</span></div>
-    );
-  });
+function Boxes({ det, scan, scanFresh }) {
+  return mergeBoxes({ det, scan, scanFresh }).map((b, i) => (
+    <div key={i} className={`box ${b.kind}`} style={{
+      left: `${b.r.x * 100}%`, top: `${b.r.y * 100}%`, width: `${b.r.w * 100}%`, height: `${b.r.h * 100}%`,
+    }}><span>{b.label}</span></div>
+  ));
+}
+
+const smooth = (prev, v) => (prev == null ? v : prev * 0.6 + v * 0.4);
+
+function LightChip({ light }) {
+  if (light.status === 'ok') return <Badge kind="ok">Light is good</Badge>;
+  const dark = light.status === 'dark';
+  const what = dark ? 'Low light' : 'Too bright or backlit';
+  if (light.canAdjust) return <Badge kind="warn">{what}: the camera is adjusting automatically</Badge>;
+  return <Badge kind="warn">{what}: {dark ? 'turn on the lights' : 'close the curtains or move away from the window'} (this camera cannot adjust itself)</Badge>;
 }
 
 function Summary({ scan }) {
@@ -144,16 +149,33 @@ export default function Session() {
   const [uploadLog, setUploadLog] = useState([]);
   const [override, setOverride] = useState(null);
   const [auditing, setAuditing] = useState(false);
+  const [det, setDet] = useState(null);              // fast box feed (live mode)
+  const [scanAt, setScanAt] = useState(0);
+  const [rates, setRates] = useState({ boxes: null, names: null });
+  const [light, setLight] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const detRef = useRef(null);
+  detRef.current = det;
+  const lastDet = useRef(0);
+  const lastScan = useRef(0);
+  const ctrl = useRef(null);
+  const reloadTimer = useRef(null);
 
   const open = data?.session.status === 'OPEN';
+
+  const scheduleReload = useCallback(() => {
+    if (reloadTimer.current) return;
+    reloadTimer.current = setTimeout(() => { reloadTimer.current = null; reload(); }, 1000);
+  }, [reload]);
+  useEffect(() => () => clearTimeout(reloadTimer.current), []);
 
   // The server pushes a message after every scan or change. A failure here is not fatal.
   useEffect(() => {
     const client = new Client({ brokerURL: wsUrl(), connectHeaders: { Authorization: `Bearer ${getToken()}` }, reconnectDelay: 5000 });
-    client.onConnect = () => client.subscribe(`/topic/sessions/${id}`, () => reload());
+    client.onConnect = () => client.subscribe(`/topic/sessions/${id}`, () => scheduleReload());
     client.activate();
     return () => { client.deactivate(); };
-  }, [id, reload]);
+  }, [id, scheduleReload]);
 
   const runScan = useCallback(async (blob, isLive = false) => {
     if (busyRef.current) return null;
@@ -162,7 +184,13 @@ export default function Session() {
       const fd = new FormData();
       fd.append('image', blob, 'scan.jpg');
       const r = await api.upload(`/sessions/${id}/scan${isLive ? '?live=true' : ''}`, fd);
-      setScan(r); reload();
+      setScan(r); setScanAt(Date.now());
+      if (isLive) {
+        const now = performance.now();
+        if (lastScan.current) setRates((x) => ({ ...x, names: smooth(x.names, now - lastScan.current) }));
+        lastScan.current = now;
+        scheduleReload();
+      } else reload();
       if (r.skippedOutdatedTemplates && !isLive) toast(`${r.skippedOutdatedTemplates} student(s) need re-enrollment and were skipped.`, 'bad');
       return r;
     } catch (x) {
@@ -170,7 +198,7 @@ export default function Session() {
       if ([403, 409, 503].includes(x.status)) setLive(false);
       return null;
     } finally { busyRef.current = false; setBusy(false); }
-  }, [id, reload, toast]);
+  }, [id, reload, scheduleReload, toast]);
   runScanRef.current = runScan;
 
   // Camera: take one photo and scan it
@@ -185,13 +213,55 @@ export default function Session() {
     let stop = false; let timer;
     const tick = async () => {
       if (stop) return;
-      try { const { blob } = await cam.current.capture(1280); await runScanRef.current(blob, true); }
+      try { const { blob } = await cam.current.capture(1280, 0.85); await runScanRef.current(blob, true); }
       catch { /* camera not ready yet; try again */ }
       if (!stop) timer = setTimeout(tick, 400);
     };
     tick();
-    return () => { stop = true; clearTimeout(timer); };
+    return () => { stop = true; clearTimeout(timer); lastScan.current = 0; };
   }, [live, open, tab]);
+
+  // Fast loop: face boxes once a second, independent of how long recognition takes
+  useEffect(() => {
+    if (!live || !open || tab !== 'camera') { setDet(null); return undefined; }
+    let stop = false; let inflight = false;
+    const timer = setInterval(async () => {
+      if (inflight || stop || !cam.current) return;
+      inflight = true;
+      try {
+        const { blob } = await cam.current.capture(800, 0.7);
+        const fd = new FormData();
+        fd.append('image', blob, 'frame.jpg');
+        const r = await api.upload(`/sessions/${id}/detect`, fd);
+        if (!stop) {
+          const now = performance.now();
+          if (lastDet.current) setRates((x) => ({ ...x, boxes: smooth(x.boxes, now - lastDet.current) }));
+          lastDet.current = now;
+          setDet(r);
+        }
+      } catch (x) {
+        if ([403, 409, 503].includes(x.status)) { setLive(false); toast(x.message, 'bad'); }
+      } finally { inflight = false; }
+    }, 1000);
+    return () => { stop = true; clearInterval(timer); lastDet.current = 0; setDet(null); };
+  }, [live, open, tab, id, toast]);
+
+  // Automatic light adjustment: measure the faces (or the frame), steer the camera's exposure, tell the teacher
+  useEffect(() => {
+    if (tab !== 'camera' || !open) { setLight(null); ctrl.current = null; return undefined; }
+    const timer = setInterval(async () => {
+      if (!cam.current) return;
+      const d = detRef.current;
+      const regions = d ? d.faces.map((f) => ({ x: f.x / d.imageWidth, y: f.y / d.imageHeight, w: f.w / d.imageWidth, h: f.h / d.imageHeight })) : null;
+      const luma = cam.current.luma(regions);
+      if (luma == null) return;
+      if (!ctrl.current) { const t = cam.current.track(); if (t) ctrl.current = createExposureController(t); }
+      let adjusting = false;
+      if (ctrl.current?.supported) { try { adjusting = (await ctrl.current.adjust(luma)).changed; } catch { /* camera refused; keep going */ } }
+      setLight({ status: lightStatus(luma), canAdjust: Boolean(ctrl.current?.supported), adjusting });
+    }, 1500);
+    return () => { clearInterval(timer); ctrl.current = null; };
+  }, [tab, open]);
 
   useEffect(() => () => { if (still) URL.revokeObjectURL(still); }, [still]);
 
@@ -211,6 +281,15 @@ export default function Session() {
 
   const switchTab = (t) => { setLive(false); setScan(null); setStill(null); setTab(t); };
 
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const sheet = await api.post(`/sheets/session/${id}`);
+      await download(`/sheets/session/${id}/file`, sheet.fileName);
+      toast('Excel sheet downloaded and saved to your dashboard.');
+    } catch (x) { toast(x.message, 'bad'); } finally { setExporting(false); }
+  };
+
   const finalize = async () => {
     if (!window.confirm('Finalize this session? Scanning stops. Later changes need a reason and are logged.')) return;
     try { await api.post(`/sessions/${id}/finalize`); setLive(false); toast('Session finalized.'); reload(); }
@@ -228,6 +307,7 @@ export default function Session() {
         <Badge kind={statusKind(s.status)}>{s.status}</Badge>
         <Link className="btn ghost" to={`/classes/${s.classId}`}>Back to class</Link>
         <button className="btn ghost" onClick={() => setAuditing(true)}>Audit log</button>
+        <button className="btn ghost" disabled={exporting} onClick={exportExcel}>{exporting ? 'Exporting…' : 'Export Excel'}</button>
         {open && <button className="btn primary" onClick={finalize}>Finalize</button>}
       </PageHead>
 
@@ -246,10 +326,14 @@ export default function Session() {
 
             {tab === 'camera' ? (
               <>
-                <Camera ref={cam} facing="environment"><Boxes scan={scan} /></Camera>
+                <Camera ref={cam} facing="environment"><Boxes det={det} scan={scan} scanFresh={Date.now() - scanAt < 4000} /></Camera>
                 <div className="row" style={{ marginTop: 12 }}>
                   <button className="btn primary" onClick={takePhoto} disabled={busy || live}>{busy && !live ? 'Scanning…' : 'Take photo and scan'}</button>
                   <button className={`btn ${live ? 'danger' : ''}`} onClick={() => setLive(!live)}>{live ? 'Stop live scanning' : 'Start live scanning'}</button>
+                </div>
+                <div className="chips">
+                  {live && <Badge kind="info">Boxes refresh every {rates.boxes ? (rates.boxes / 1000).toFixed(1) : '1.0'} s{rates.names ? ` · names every ${(rates.names / 1000).toFixed(1)} s` : ''}</Badge>}
+                  {light && <LightChip light={light} />}
                 </div>
               </>
             ) : (
